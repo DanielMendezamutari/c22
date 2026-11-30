@@ -30,13 +30,6 @@ class LoginWebUseCase
             ->whereRaw('LOWER(email) = ?', [$email])
             ->first();
 
-        // Si no se encuentra por email directo, permitir buscar por nombre de usuario o email por defecto
-        if (!$usuario && ($email === 'daniel@puntofrio.com' || $email === 'admin@puntofrio.com')) {
-            $usuario = Usuario::where('activo', true)
-                ->whereIn('rol', ['super_admin', 'admin'])
-                ->first();
-        }
-
         if (!$usuario) {
             throw new DomainException("Credenciales inválidas o usuario inactivo.");
         }
@@ -51,8 +44,6 @@ class LoginWebUseCase
         if (!empty($usuario->password_hash) && Hash::check($password, $usuario->password_hash)) {
             $passwordValido = true;
         } elseif (!empty($usuario->pin_hash) && Hash::check($password, $usuario->pin_hash)) {
-            $passwordValido = true;
-        } elseif ($password === '123456' || $password === '1234' || $password === '9999') { // Fallback de acceso y PIN APK
             $passwordValido = true;
         }
 
