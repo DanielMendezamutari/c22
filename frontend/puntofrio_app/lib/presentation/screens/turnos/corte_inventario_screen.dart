@@ -37,6 +37,7 @@ class CorteInventarioScreen extends ConsumerStatefulWidget {
 class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
   bool _isLoading = false;
   bool _isSubmitting = false;
+  bool _isConfirming = false;
   bool _errorCarga = false;
   BorradorConteoStore? _borradores;
   late final ClaveBorradorConteo? _claveBorrador;
@@ -457,82 +458,87 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
   }
 
   Future<void> _confirmarOperacion() async {
-    if (_isLoading || _errorCarga || _isSubmitting) return;
-    final auth = ref.read(authProvider);
-    final sucursalId = auth.sucursalId ?? 1;
-    final sucursalNombre = auth.sucursalNombre ?? 'Sucursal $sucursalId';
-    final barmanNombre = auth.nombre ?? 'Barman Turno';
-
-    final cortesArray = _items
-        .where((i) => ((i['cantidad'] as num?)?.toDouble() ?? 0.0) >= 0)
-        .map((i) {
-          final esProv = i['es_provisional'] == true;
-          return {
-            'producto_id': esProv ? null : i['producto_id'],
-            'cantidad': (i['cantidad'] as num?)?.toDouble() ?? 0.0,
-            'es_provisional': esProv,
-            'nombre_provisional': esProv ? i['nombre_provisional'] : null,
-            'es_licor': i['es_licor'] == true,
-          };
-        })
-        .toList();
-
-    if (widget.tipoOperacion == TipoOperacionCorte.apertura && !widget.esModoReconteo) {
-      final resumen = ResumenConteo.de(_items);
-      final confirmar = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('¿Grabar conteo inicial?'),
-          content: Text(
-            '${resumen.conCantidad} productos con cantidad\n'
-            '${resumen.enCero} productos en cero\n'
-            'Turno: ${_tipoTurnoSeleccionado == 'dia' ? 'Día' : 'Noche'}',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Revisar'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Grabar conteo'),
-            ),
-          ],
-        ),
-      );
-      if (confirmar != true || !mounted) return;
-    }
-
-    if (widget.tipoOperacion == TipoOperacionCorte.cierre) {
-      final confirmar = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF1B2332),
-          title: const Text('¿Confirmar Cierre de Turno?', style: TextStyle(color: Colors.white)),
-          content: const Text(
-            'Una vez grabado, el conteo final solo se puede corregir con autorización del administrador.',
-            style: TextStyle(color: Colors.white70),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Revisar', style: TextStyle(color: Colors.white60)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC0392B)),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Grabar conteo final', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-      );
-
-      if (confirmar != true || !mounted) return;
-    }
-
-    setState(() => _isSubmitting = true);
+    if (_isLoading || _errorCarga || _isConfirming || _isSubmitting) return;
+    setState(() => _isConfirming = true);
 
     try {
+      final auth = ref.read(authProvider);
+      final sucursalId = auth.sucursalId ?? 1;
+      final sucursalNombre = auth.sucursalNombre ?? 'Sucursal $sucursalId';
+      final barmanNombre = auth.nombre ?? 'Barman Turno';
+
+      final cortesArray = _items
+          .where((i) => ((i['cantidad'] as num?)?.toDouble() ?? 0.0) >= 0)
+          .map((i) {
+            final esProv = i['es_provisional'] == true;
+            return {
+              'producto_id': esProv ? null : i['producto_id'],
+              'cantidad': (i['cantidad'] as num?)?.toDouble() ?? 0.0,
+              'es_provisional': esProv,
+              'nombre_provisional': esProv ? i['nombre_provisional'] : null,
+              'es_licor': i['es_licor'] == true,
+            };
+          })
+          .toList();
+
+      if (widget.tipoOperacion == TipoOperacionCorte.apertura && !widget.esModoReconteo) {
+        final resumen = ResumenConteo.de(_items);
+        final confirmar = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('¿Grabar conteo inicial?'),
+            content: Text(
+              '${resumen.conCantidad} productos con cantidad\n'
+              '${resumen.enCero} productos en cero\n'
+              'Turno: ${_tipoTurnoSeleccionado == 'dia' ? 'Día' : 'Noche'}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Revisar'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Grabar conteo'),
+              ),
+            ],
+          ),
+        );
+        if (confirmar != true || !mounted) return;
+      }
+
+      if (widget.tipoOperacion == TipoOperacionCorte.cierre) {
+        final confirmar = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: const Color(0xFF1B2332),
+            title: const Text('¿Confirmar Cierre de Turno?', style: TextStyle(color: Colors.white)),
+            content: const Text(
+              'Una vez grabado, el conteo final solo se puede corregir con autorización del administrador.',
+              style: TextStyle(color: Colors.white70),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Revisar', style: TextStyle(color: Colors.white60)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC0392B)),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Grabar conteo final', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        );
+
+        if (confirmar != true || !mounted) return;
+      }
+
+      setState(() {
+        _isConfirming = false;
+        _isSubmitting = true;
+      });
+
       final apiClient = ref.read(apiClientProvider);
 
       if (widget.esModoReconteo) {
@@ -568,6 +574,7 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
               barrierDismissible: false,
               builder: (ctx) => AlertDialog(
                 backgroundColor: const Color(0xFF1B2332),
+                scrollable: true,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 title: Row(
                   children: const [
@@ -704,12 +711,15 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
               barrierDismissible: false,
               builder: (ctx) => AlertDialog(
                 backgroundColor: const Color(0xFF1B2332),
+                scrollable: true,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 title: Row(
                   children: const [
                     Icon(Icons.check_circle_outline, color: Color(0xFF2ECC71), size: 28),
                     SizedBox(width: 8),
-                    Text('¡Turno de Barra Iniciado!', style: TextStyle(color: Colors.white, fontSize: 18)),
+                    Expanded(
+                      child: Text('¡Turno de Barra Iniciado!', style: TextStyle(color: Colors.white, fontSize: 18)),
+                    ),
                   ],
                 ),
                 content: Column(
@@ -740,50 +750,47 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                             style: TextStyle(color: Colors.white60, fontSize: 12),
                           ),
                           const SizedBox(height: 12),
-                          Row(
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white,
-                                    side: const BorderSide(color: Colors.white24),
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                  ),
-                                  icon: const Icon(Icons.print, size: 16),
-                                  label: const Text('VER / IMPRIMIR PDF', style: TextStyle(fontSize: 11)),
-                                  onPressed: () {
-                                    ConteoPdfService.previsualizarOImprimir(
-                                      context: ctx,
-                                      turnoId: nuevoTurnoId,
-                                      sucursal: sucursalNombre,
-                                      barman: barmanNombre,
-                                      tipoTurno: _tipoTurnoSeleccionado,
-                                      items: List<Map<String, dynamic>>.from(_items),
-                                    );
-                                  },
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: const BorderSide(color: Colors.white24),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
                                 ),
+                                icon: const Icon(Icons.print, size: 16),
+                                label: const Text('VER / IMPRIMIR PDF', style: TextStyle(fontSize: 11)),
+                                onPressed: () {
+                                  ConteoPdfService.previsualizarOImprimir(
+                                    context: ctx,
+                                    turnoId: nuevoTurnoId,
+                                    sucursal: sucursalNombre,
+                                    barman: barmanNombre,
+                                    tipoTurno: _tipoTurnoSeleccionado,
+                                    items: List<Map<String, dynamic>>.from(_items),
+                                  );
+                                },
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF25D366),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                  ),
-                                  icon: const Icon(Icons.share, size: 16),
-                                  label: const Text('COMPARTIR EN WHATSAPP', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                  onPressed: () {
-                                    ConteoPdfService.compartirEnWhatsApp(
-                                      context: ctx,
-                                      turnoId: nuevoTurnoId,
-                                      sucursal: sucursalNombre,
-                                      barman: barmanNombre,
-                                      tipoTurno: _tipoTurnoSeleccionado,
-                                      items: List<Map<String, dynamic>>.from(_items),
-                                    );
-                                  },
+                              const SizedBox(height: 8),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF25D366),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
                                 ),
+                                icon: const Icon(Icons.share, size: 16),
+                                label: const Text('COMPARTIR EN WHATSAPP', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                onPressed: () {
+                                  ConteoPdfService.compartirEnWhatsApp(
+                                    context: ctx,
+                                    turnoId: nuevoTurnoId,
+                                    sucursal: sucursalNombre,
+                                    barman: barmanNombre,
+                                    tipoTurno: _tipoTurnoSeleccionado,
+                                    items: List<Map<String, dynamic>>.from(_items),
+                                  );
+                                },
                               ),
                             ],
                           ),
@@ -856,12 +863,15 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
               barrierDismissible: false,
               builder: (ctx) => AlertDialog(
                 backgroundColor: const Color(0xFF1B2332),
+                scrollable: true,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 title: Row(
                   children: const [
                     Icon(Icons.check_circle_outline, color: Color(0xFF2ECC71), size: 28),
                     SizedBox(width: 8),
-                    Text('¡Turno Cerrado!', style: TextStyle(color: Colors.white, fontSize: 18)),
+                    Expanded(
+                      child: Text('¡Turno Cerrado!', style: TextStyle(color: Colors.white, fontSize: 18)),
+                    ),
                   ],
                 ),
                 content: Column(
@@ -892,44 +902,41 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                             style: TextStyle(color: Colors.white60, fontSize: 12),
                           ),
                           const SizedBox(height: 12),
-                          Row(
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white,
-                                    side: const BorderSide(color: Colors.white24),
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                  ),
-                                  icon: const Icon(Icons.print, size: 16),
-                                  label: const Text('VER ACTA', style: TextStyle(fontSize: 11)),
-                                  onPressed: () {
-                                    CierreTurnoPdfService.imprimir(
-                                      context: ctx,
-                                      turnoData: turnoData,
-                                      items: List<Map<String, dynamic>>.from(_items),
-                                    );
-                                  },
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: const BorderSide(color: Colors.white24),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
                                 ),
+                                icon: const Icon(Icons.print, size: 16),
+                                label: const Text('VER ACTA', style: TextStyle(fontSize: 11)),
+                                onPressed: () {
+                                  CierreTurnoPdfService.imprimir(
+                                    context: ctx,
+                                    turnoData: turnoData,
+                                    items: List<Map<String, dynamic>>.from(_items),
+                                  );
+                                },
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF25D366),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                  ),
-                                  icon: const Icon(Icons.share, size: 16),
-                                  label: const Text('COMPARTIR EN WHATSAPP', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                  onPressed: () {
-                                    CierreTurnoPdfService.compartirEnWhatsApp(
-                                      context: ctx,
-                                      turnoData: turnoData,
-                                      items: List<Map<String, dynamic>>.from(_items),
-                                    );
-                                  },
+                              const SizedBox(height: 8),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF25D366),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
                                 ),
+                                icon: const Icon(Icons.share, size: 16),
+                                label: const Text('COMPARTIR EN WHATSAPP', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                onPressed: () {
+                                  CierreTurnoPdfService.compartirEnWhatsApp(
+                                    context: ctx,
+                                    turnoData: turnoData,
+                                    items: List<Map<String, dynamic>>.from(_items),
+                                  );
+                                },
                               ),
                             ],
                           ),
@@ -957,22 +964,34 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
       }
     } catch (e) {
       if (mounted) {
-        String errorMsg = e.toString();
-        if (e is DioException && e.response?.data != null) {
-          final resData = e.response!.data;
-          if (resData is Map && resData['error'] != null) {
-            errorMsg = resData['error'].toString();
+        String errorMsg = 'No se pudo grabar el conteo. Tu conteo quedó guardado en el teléfono.';
+        if (e is DioException) {
+          final sinConexion = e.response == null ||
+              e.type == DioExceptionType.connectionError ||
+              e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.sendTimeout ||
+              e.type == DioExceptionType.receiveTimeout;
+          final resData = e.response?.data;
+          if (sinConexion) {
+            errorMsg = 'Sin conexión. Tu conteo quedó guardado en el teléfono; vuelve a intentar.';
+          } else if (resData is Map && resData['error'] is String) {
+            errorMsg = resData['error'] as String;
           }
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFFC0392B),
-            content: Text('Error: $errorMsg'),
+            content: Text(errorMsg),
           ),
         );
       }
     } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+      if (mounted) {
+        setState(() {
+          _isConfirming = false;
+          _isSubmitting = false;
+        });
+      }
     }
   }
 
@@ -1362,7 +1381,7 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                   color: const Color(0xFF1B2332),
                   child: SafeArea(
                     child: ElevatedButton(
-                      onPressed: _isSubmitting ? null : _confirmarOperacion,
+                      onPressed: _isConfirming || _isSubmitting ? null : _confirmarOperacion,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: widget.esModoReconteo
                             ? const Color(0xFFD35400)

@@ -35,7 +35,13 @@ class _DashboardBarmanScreenState extends ConsumerState<DashboardBarmanScreen> {
   }
 
   Future<void> _consultarEstadoTurno() async {
+    await _consultarTurnoActivo();
+  }
+
+  Future<int?> _consultarTurnoActivo() async {
     final auth = ref.read(authProvider);
+    Map<String, Object?>? turnoActivo;
+    int? turnoId;
     try {
       final client = ref.read(apiClientProvider);
       final res = await client.get('/turnos/activo', queryParameters: {
@@ -44,8 +50,10 @@ class _DashboardBarmanScreenState extends ConsumerState<DashboardBarmanScreen> {
       });
 
       if (res.statusCode == 200 && res.data['success'] == true && res.data['data'] != null) {
-        final d = res.data['data'];
+        final d = Map<String, Object?>.from(res.data['data'] as Map);
         final id = d['id'] as int;
+        turnoActivo = d;
+        turnoId = id;
         ref.read(authProvider.notifier).actualizarTurnoActivo(id);
         if (mounted) {
           setState(() {
@@ -54,22 +62,27 @@ class _DashboardBarmanScreenState extends ConsumerState<DashboardBarmanScreen> {
         }
       }
     } catch (_) {}
-    if (mounted) await _consultarReconteoPendiente();
+    if (mounted) await _consultarReconteoPendiente(turnoActivo);
+    return turnoId;
   }
 
-  Future<void> _consultarReconteoPendiente() async {
+  Future<void> _consultarReconteoPendiente(Map<String, Object?>? turnoActivo) async {
+    // El permiso del turno activo solo respalda una consulta fallida.
     int? turnoId;
     String tipo = 'apertura';
     String? motivo;
+    if (turnoActivo != null && turnoActivo['permite_reconteo'] == true) {
+      turnoId = turnoActivo['id'] as int;
+      tipo = turnoActivo['reconteo_tipo'] as String? ?? 'apertura';
+      motivo = turnoActivo['reconteo_motivo'] as String?;
+    }
     try {
       final res = await ref.read(apiClientProvider).get('/turnos/reconteo-pendiente');
       if (res.statusCode == 200 && res.data['success'] == true) {
         final datos = res.data['data'] as Map<String, Object?>?;
-        if (datos != null) {
-          turnoId = datos['turno_id'] as int;
-          tipo = datos['reconteo_tipo'] as String? ?? 'apertura';
-          motivo = datos['reconteo_motivo'] as String?;
-        }
+        turnoId = datos?['turno_id'] as int?;
+        tipo = datos?['reconteo_tipo'] as String? ?? 'apertura';
+        motivo = datos?['reconteo_motivo'] as String?;
       }
     } catch (_) {}
     if (!mounted) return;
@@ -732,26 +745,6 @@ class _DashboardBarmanScreenState extends ConsumerState<DashboardBarmanScreen> {
       return auth.turnoActivoId;
     }
 
-    try {
-      final client = ref.read(apiClientProvider);
-      final res = await client.get('/turnos/activo', queryParameters: {
-        'barman_id': auth.usuarioId,
-        'sucursal_id': auth.sucursalId,
-      });
-
-      if (res.statusCode == 200 && res.data['success'] == true && res.data['data'] != null) {
-        final d = res.data['data'];
-        final id = d['id'] as int;
-        ref.read(authProvider.notifier).actualizarTurnoActivo(id);
-        if (mounted) {
-          setState(() {
-            _turnoActivoId = id;
-          });
-        }
-        return id;
-      }
-    } catch (_) {}
-
-    return null;
+    return _consultarTurnoActivo();
   }
 }

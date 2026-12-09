@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:puntofrio_app/core/config/api_config.dart';
 import 'package:puntofrio_app/core/network/api_client.dart';
 import 'package:puntofrio_app/presentation/providers/auth_provider.dart';
 
