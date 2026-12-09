@@ -1,6 +1,6 @@
 # Spec 011 · El barman corrige su conteo inicial durante su turno
 
-**Estado:** en desarrollo · **Rama:** `feat/011-autocorreccion-barman` · Aprobada por el dueño el 2026-12-08.
+**Estado:** Implementada (backend 262 ✓ + 1 incompleta en SQLite y MySQL; Flutter 82 ✓) · **Rama:** `feat/011-autocorreccion-barman` · Aprobada por el dueño el 2026-12-08.
 
 ## Por qué
 Los barmans trabajan turnos de 12 h. Si se equivocan en el conteo inicial hoy tienen que pedirle permiso al admin.

@@ -240,6 +240,8 @@ class AutocorreccionBarmanTest extends TestCase
 
     public function test_correcciones_de_hoy_para_el_panel_del_admin(): void
     {
+        $this->getJson('/api/v1/turnos/correcciones-hoy')->assertStatus(401);
+
         $this->como($this->barman)->postJson($this->url(), $this->cuerpo())->assertOk();
         $vieja = AuditoriaReconteo::create([
             'turno_id' => $this->anterior->id, 'usuario_id' => $this->otroBarman->id, 'admin_id' => null, 'origen' => 'barman',
@@ -247,7 +249,6 @@ class AutocorreccionBarmanTest extends TestCase
         ]);
         $vieja->forceFill(['created_at' => now()->subDays(3)])->save();
 
-        $this->getJson('/api/v1/turnos/correcciones-hoy')->assertStatus(401);
         $this->como($this->barman)->getJson('/api/v1/turnos/correcciones-hoy')->assertStatus(403);
         $this->como($this->admin)->getJson('/api/v1/turnos/correcciones-hoy')->assertOk()
             ->assertJsonPath('data.total', 1)

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/conteo/borrador_conteo.dart';
+import '../../../core/conteo/turnos_correccion.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/bottle_fraction_selector.dart';
 import 'cierre_turno_pdf_service.dart';
@@ -17,6 +18,7 @@ class CorteInventarioScreen extends ConsumerStatefulWidget {
   final bool esSuplencia;
   final int? barmanSuplidoId;
   final bool esModoReconteo;
+  final bool esAutocorreccion;
   final String? reconteoTipo;
 
   const CorteInventarioScreen({
@@ -27,6 +29,7 @@ class CorteInventarioScreen extends ConsumerStatefulWidget {
     this.esSuplencia = false,
     this.barmanSuplidoId,
     this.esModoReconteo = false,
+    this.esAutocorreccion = false,
     this.reconteoTipo,
   }) : tipoOperacion = tipoOperacion ?? (esCierre ? TipoOperacionCorte.cierre : TipoOperacionCorte.apertura);
 
@@ -59,9 +62,9 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
         : ClaveBorradorConteo(
             usuarioId: auth.usuarioId!,
             sucursalId: auth.sucursalId!,
-            tipoOperacion: widget.tipoOperacion.name,
+            tipoOperacion: widget.esAutocorreccion ? 'autocorreccion_inicial' : widget.tipoOperacion.name,
             esReconteo: widget.esModoReconteo,
-            turnoId: widget.tipoOperacion == TipoOperacionCorte.apertura && !widget.esModoReconteo
+            turnoId: widget.tipoOperacion == TipoOperacionCorte.apertura && !widget.esModoReconteo && !widget.esAutocorreccion
                 ? null
                 : widget.turnoId ?? auth.turnoActivoId,
           );
@@ -128,6 +131,8 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
         const SnackBar(
           backgroundColor: Color(0xFF1E3A8A),
           duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.fromLTRB(16, 0, 16, 110),
           content: Text('💾 Borrador local recuperado. Cantidades intactas.'),
         ),
       );
@@ -164,7 +169,7 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
       List<Map<String, dynamic>> nuevosItems = [];
 
       // Si es Modo Reconteo o Cierre de Turno, cargar el corte inicial/acumulado del turno
-      final bool esReconteo = widget.esModoReconteo;
+      final bool esReconteo = widget.esModoReconteo || widget.esAutocorreccion;
       if (widget.tipoOperacion == TipoOperacionCorte.cierre || esReconteo) {
         if (turnoId == null) throw StateError('No se encontró el turno del conteo.');
         final resTurno = await apiClient.get('/turnos/$turnoId/corte-inicial');
@@ -481,7 +486,16 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
           })
           .toList();
 
-      if (widget.tipoOperacion == TipoOperacionCorte.apertura && !widget.esModoReconteo) {
+      String? motivoAutocorreccion;
+      if (widget.esAutocorreccion) {
+        motivoAutocorreccion = await showDialog<String>(
+          context: context,
+          builder: (_) => const _DialogoMotivoAutocorreccion(),
+        );
+        if (motivoAutocorreccion == null || !mounted) return;
+      }
+
+      if (widget.tipoOperacion == TipoOperacionCorte.apertura && !widget.esModoReconteo && !widget.esAutocorreccion) {
         final resumen = ResumenConteo.de(_items);
         final confirmar = await showDialog<bool>(
           context: context,
@@ -512,10 +526,12 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
           context: context,
           builder: (ctx) => AlertDialog(
             backgroundColor: const Color(0xFF1B2332),
-            title: const Text('¿Confirmar Cierre de Turno?', style: TextStyle(color: Colors.white)),
-            content: const Text(
-              'Una vez grabado, el conteo final solo se puede corregir con autorización del administrador.',
-              style: TextStyle(color: Colors.white70),
+            title: Text(widget.esModoReconteo ? '¿Grabar corrección del conteo final?' : '¿Confirmar Cierre de Turno?', style: const TextStyle(color: Colors.white)),
+            content: Text(
+              widget.esModoReconteo
+                  ? 'La corrección quedará registrada en la auditoría del turno.'
+                  : 'Una vez grabado, el conteo final solo se puede corregir con autorización del administrador.',
+              style: const TextStyle(color: Colors.white70),
             ),
             actions: [
               TextButton(
@@ -525,7 +541,7 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC0392B)),
                 onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Grabar conteo final', style: TextStyle(color: Colors.white)),
+                child: Text(widget.esModoReconteo ? 'Grabar corrección' : 'Grabar conteo final', style: const TextStyle(color: Colors.white)),
               ),
             ],
           ),
@@ -541,7 +557,26 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
 
       final apiClient = ref.read(apiClientProvider);
 
-      if (widget.esModoReconteo) {
+      await _guardarBorrador();
+      if (widget.esAutocorreccion) {
+        final turnoId = widget.turnoId ?? auth.turnoActivoId;
+        if (turnoId == null) throw StateError('No se encontró el turno del conteo.');
+        final res = await apiClient.post('/turnos/$turnoId/autocorreccion-inicial', data: {
+          'corte_corregido': cortesArray,
+          'motivo': motivoAutocorreccion,
+        });
+        if (res.statusCode != 200 || res.data['success'] != true) {
+          throw StateError('No se pudo grabar la corrección.');
+        }
+        await _purgarBorrador();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Corrección guardada. El administrador verá esta corrección.'),
+          ),
+        );
+        Navigator.of(context).maybePop(true);
+      } else if (widget.esModoReconteo) {
         final turnoId = widget.turnoId ?? auth.turnoActivoId;
         if (turnoId == null) {
           throw Exception('No se encontró el turno activo para aplicar el reconteo.');
@@ -974,8 +1009,8 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
           final resData = e.response?.data;
           if (sinConexion) {
             errorMsg = 'Sin conexión. Tu conteo quedó guardado en el teléfono; vuelve a intentar.';
-          } else if (resData is Map && resData['error'] is String) {
-            errorMsg = resData['error'] as String;
+          } else if (resData is Map && (resData['error'] ?? resData['message']) is String) {
+            errorMsg = (resData['error'] ?? resData['message']) as String;
           }
         }
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1140,7 +1175,9 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
       appBar: AppBar(
         backgroundColor: widget.esModoReconteo ? const Color(0xFF452B0E) : const Color(0xFF1B2332),
         title: Text(
-          widget.esModoReconteo
+          widget.esAutocorreccion
+              ? 'Corregir conteo inicial'
+              : widget.esModoReconteo
               ? '🔄 Reconteo Autorizado (${(widget.reconteoTipo ?? (esApertura ? "apertura" : "cierre")).toUpperCase()})'
               : (esApertura
                   ? (widget.esSuplencia ? 'Apertura (Suplencia Cajera)' : 'Corte de Apertura')
@@ -1202,7 +1239,9 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          widget.esModoReconteo
+                          widget.esAutocorreccion
+                              ? 'Corrige las cantidades del conteo inicial. El administrador verá los cambios y el motivo.'
+                              : widget.esModoReconteo
                               ? '¡Cantidades previas precargadas en memoria! Modifique solo los productos que requieran corrección y confirme para re-sellar.'
                               : (esApertura
                                   ? 'Ingrese el conteo inicial físico al recibir la barra.'
@@ -1277,7 +1316,7 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                   ),
                 ),
 
-                if (esApertura)
+                if (esApertura && !widget.esAutocorreccion)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0),
                     child: Wrap(
@@ -1392,7 +1431,9 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                       child: _isSubmitting
                           ? const CircularProgressIndicator(color: Colors.white)
                           : Text(
-                              widget.esModoReconteo
+                              widget.esAutocorreccion
+                                  ? 'GRABAR CORRECCIÓN'
+                                  : widget.esModoReconteo
                                   ? 'CONFIRMAR Y RE-SELLAR RECONTEO'
                                   : (esApertura
                                       ? (widget.esSuplencia ? 'CONFIRMAR APERTURA POR SUPLENCIA' : 'CONFIRMAR Y ABRIR TURNO')
@@ -1408,6 +1449,81 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+class _DialogoMotivoAutocorreccion extends StatefulWidget {
+  const _DialogoMotivoAutocorreccion();
+
+  @override
+  State<_DialogoMotivoAutocorreccion> createState() => _DialogoMotivoAutocorreccionState();
+}
+
+class _DialogoMotivoAutocorreccionState extends State<_DialogoMotivoAutocorreccion> {
+  final _motivo = TextEditingController();
+  String? _error;
+  bool _confirmado = false;
+
+  @override
+  void dispose() {
+    _motivo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('¿Grabar corrección del conteo inicial?'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final motivo in motivosRapidos)
+                ChoiceChip(
+                  label: Text(motivo),
+                  selected: _motivo.text == motivo,
+                  onSelected: (_) => setState(() {
+                    _motivo.text = motivo;
+                    _error = null;
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _motivo,
+            maxLength: 255,
+            minLines: 1,
+            maxLines: 3,
+            decoration: InputDecoration(labelText: 'Motivo', errorText: _error),
+            onChanged: (_) => setState(() => _error = null),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Revisar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_confirmado) return;
+            final motivo = _motivo.text.trim();
+            if (motivo.isEmpty) {
+              setState(() => _error = 'Indica el motivo de la corrección.');
+              return;
+            }
+            _confirmado = true;
+            Navigator.of(context).pop(motivo);
+          },
+          child: const Text('Grabar corrección'),
+        ),
+      ],
     );
   }
 }

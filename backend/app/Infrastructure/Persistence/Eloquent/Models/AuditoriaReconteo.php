@@ -13,6 +13,7 @@ class AuditoriaReconteo extends Model
         'turno_id',
         'usuario_id',
         'admin_id',
+        'origen',
         'tipo_corte',
         'motivo',
         'detalles_json',

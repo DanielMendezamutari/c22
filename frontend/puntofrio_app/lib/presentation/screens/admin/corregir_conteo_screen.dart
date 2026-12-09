@@ -110,6 +110,47 @@ class _CorregirConteoScreenState extends ConsumerState<CorregirConteoScreen> {
     if (actualizado == true && mounted) await _cargarTurnos();
   }
 
+  Future<void> _verCorrecciones(TurnoCorregible turno) async {
+    try {
+      final respuesta = await ref.read(apiClientProvider).get('/turnos/${turno.id}/correcciones');
+      final correcciones = _filas(_datos(respuesta.data));
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (ctx) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Correcciones del turno #${turno.id}', style: Theme.of(ctx).textTheme.titleLarge),
+                for (final correccion in correcciones) ...[
+                  const Divider(),
+                  Text(horaCorreccion(correccion['fecha'])),
+                  Text(correccion['motivo'] as String? ?? ''),
+                  Text(origenCorreccion(correccion)),
+                  for (final cambio in _filas(correccion['cambios']))
+                    Text(lineaCambioCorreccion(cambio)),
+                ],
+                if (correcciones.isEmpty) const Text('Sin correcciones registradas.'),
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Cerrar'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_mensajeError(e))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ahora = (widget.reloj ?? DateTime.now)();
@@ -261,6 +302,11 @@ class _CorregirConteoScreenState extends ConsumerState<CorregirConteoScreen> {
               if (alerta != null)
                 Text(alerta, style: const TextStyle(color: Colors.orange)),
               if (permiso != null) Text(permiso),
+              if (turno.correccionesBarman > 0)
+                TextButton(
+                  onPressed: () => _verCorrecciones(turno),
+                  child: Text('✏️ El barman corrigió (${turno.correccionesBarman})'),
+                ),
             ],
           ),
         ),
