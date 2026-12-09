@@ -30,8 +30,16 @@
 | 7 | Sin internet: no hay productos inventados; "No se pudo cargar la lista de productos. Revisa la conexión." + "Reintentar"; no se puede grabar | `corte_inventario_screen_test` |
 | 8 | Borrador por barman + casa + modo + turno; otro barman empieza de cero; vence a las 12 h; la corrección nunca usa el borrador del conteo normal | `borrador_conteo_test` |
 | 9 | Al recuperar: los ceros vuelven en 0, el cierre no cambia la cantidad inicial, se recupera Día/Noche | `borrador_conteo_test` |
-| 10 | A 360 px de ancho ninguna fila de la pantalla de conteo se desborda | `corte_inventario_screen_test` |
+| 10 | A 360 px de ancho ninguna fila de la pantalla de conteo se desborda | `corte_inventario_screen_test`, `envio_conteo_test` (diálogos de éxito) |
+| 11 | Dada una corrección autorizada del turno X, cuando el barman graba, entonces se envía a `/turnos/X/aplicar-reconteo` con tipo y cantidades y, al terminar bien, se borra el borrador | `envio_conteo_test` |
+| 12 | Dado cualquier conteo (inicial, final o corrección), cuando el envío falla, entonces se muestra "Sin conexión…" o el mensaje del servidor y el borrador se conserva | `envio_conteo_test` |
+| 13 | Dos toques seguidos en Confirmar/Grabar abren un solo diálogo y producen un solo envío | `envio_conteo_test` |
+| 14 | El panel del barman muestra el aviso de `/turnos/reconteo-pendiente` y abre ESE turno; si el endpoint falla, usa el permiso de `/turnos/activo`; si responde sin pendientes, no hay aviso | `paneles_correccion_test` |
+| 15 | "Desbloquear reconteo" pide `incluir_abiertos=1` y muestra el turno abierto | `paneles_correccion_test` |
 
 ## Fuera de alcance (Fase 2)
+
+Hallazgos de QA anotados para la Fase 2: el aviso "Borrador local recuperado" tapa el botón de confirmar ~2 s; en la corrección de un cierre el diálogo dice "¿Confirmar Cierre de Turno?"; el panel admin se desborda en celular (316 px a 400 de ancho).
+
 
 Autocorrección del barman con ventana de 20 min, resumen de revisión completo, "contado/pendiente", borrador en el servidor, autorización desde la web.
