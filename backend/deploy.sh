@@ -39,6 +39,7 @@ $PHP_BIN artisan view:clear
 $PHP_BIN artisan config:cache
 $PHP_BIN artisan route:cache
 $PHP_BIN artisan view:cache
+$PHP_BIN artisan queue:restart || true
 
 echo "=== 8. Activando Sistema Productivo ==="
 $PHP_BIN artisan up

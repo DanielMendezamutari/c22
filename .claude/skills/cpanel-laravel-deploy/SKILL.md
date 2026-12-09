@@ -7,6 +7,33 @@ description: "Guía y comandos de despliegue de Laravel en cPanel con PHP 8.2 en
 
 Esta habilidad documenta la configuración del hosting cPanel para ejecutar Laravel 11.
 
+## Despliegue en un comando (desde la Mac)
+
+Configurar el alias en `~/.ssh/config`, completando el host y puerto del hosting
+y colocando la clave privada correspondiente en `~/.ssh/c22_hosting`:
+
+```sshconfig
+Host c22-hosting
+    HostName <HOST_DEL_HOSTING>
+    Port <PUERTO_SSH>
+    User vnplktsg
+    IdentityFile ~/.ssh/c22_hosting
+```
+
+Desde la raíz del repositorio, en `main` y sin cambios pendientes:
+
+```bash
+./desplegar.sh                 # Pruebas, push, despliegue y verificación de commit/API
+./desplegar.sh --simular       # Pruebas y plan, sin push ni SSH
+./desplegar.sh --sin-pruebas   # Despliegue omitiendo las pruebas
+```
+
+Las opciones se pueden combinar. Para personalizar host, carpeta o URL, copiar
+`desplegar.env.example` a `desplegar.env` y descomentar las variables necesarias.
+Se carga como un archivo Bash; conservar las comillas de la ruta con `~` para
+que se resuelva en el servidor. Las variables del entorno tienen prioridad.
+`./desplegar.sh --help` muestra también cómo configurar los comandos de pruebas.
+
 ## Ruta del Binario PHP 8.2
 En el servidor cPanel `bh8970`, el binario predeterminado del sistema suele ser una versión anterior. Se debe invocar explícitamente PHP 8.2:
 

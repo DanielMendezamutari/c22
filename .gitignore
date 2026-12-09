@@ -5,6 +5,7 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+desplegar.env
 
 # PHP / Laravel
 backend/vendor/
