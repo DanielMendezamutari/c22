@@ -575,6 +575,11 @@ class TurnoController extends Controller
                 ], 400);
             }
 
+            // La app móvil envía `tipo` (no `tipo_corte`); se acepta para no exigir una actualización de la app.
+            if (!$request->filled('tipo_corte') && $request->filled('tipo')) {
+                $request->merge(['tipo_corte' => $request->input('tipo')]);
+            }
+
             $request->validate([
                 'tipo_corte' => 'required|in:apertura,cierre',
                 'corte_corregido' => 'required|array|min:1',

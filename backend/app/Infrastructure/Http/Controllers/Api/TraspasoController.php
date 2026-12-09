@@ -40,7 +40,7 @@ class TraspasoController extends Controller
         ]);
 
         try {
-            $user = $request->user();
+            $user = auth('sanctum')->user() ?? $request->user();
             $emisorId = $user ? $user->id : (int) $request->input('usuario_emisor_id', 1);
 
             $datos = $request->all();
@@ -71,7 +71,7 @@ class TraspasoController extends Controller
         ]);
 
         try {
-            $user = $request->user();
+            $user = auth('sanctum')->user() ?? $request->user();
             $receptorId = $user ? $user->id : (int) $request->input('usuario_receptor_id', 1);
 
             $datos = $request->all();

@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'branch.token' => \App\Infrastructure\Http\Middleware\VerifyBranchToken::class,
             'webhook.secret' => \App\Infrastructure\Http\Middleware\VerifyWebhookSecret::class,
         ]);
+        $middleware->appendToGroup('api', \App\Infrastructure\Http\Middleware\RegistrarClienteApi::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //

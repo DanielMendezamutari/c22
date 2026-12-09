@@ -117,7 +117,7 @@ class CompraController extends Controller
         try {
             $resultado = DB::transaction(function () use ($request, $fotoPath, $numeroNota) {
                 $sucursalId = (int) $request->sucursal_id;
-                $usuarioId = auth()->id() ?? $request->input('usuario_id', 1);
+                $usuarioId = auth('sanctum')->id() ?? $request->input('usuario_id', 1);
 
                 // Buscar turno activo en la sucursal si existe
                 $turnoActivo = Turno::where('sucursal_id', $sucursalId)

@@ -33,7 +33,7 @@ class AuditoriaController extends Controller
     public function calcularAuditoria(CalcularAuditoriaRequest $request): JsonResponse
     {
         try {
-            $adminId = $request->user()?->id ?? $request->input('admin_id', 2);
+            $adminId = (auth('sanctum')->user() ?? $request->user())?->id ?? $request->input('admin_id', 2);
             $datos = $request->validated();
             $datos['admin_id'] = $adminId;
 

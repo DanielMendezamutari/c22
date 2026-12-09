@@ -48,3 +48,11 @@ Acción: `/speckit-converge` o spec 003. Constitución pendiente de enmienda MIN
 | 6 | 🟡 Media | Sucursales quemadas (3 casas) en el filtro de recaudaciones | `frontend_web/src/pages/auditoria/recaudaciones.vue:16` |
 | 7 | 🟡 Media | 787 assets de builds viejos acumulados en git (14 MB) | `backend/public/assets/` |
 | 8 | ⚪ Baja | Specs con rutas Windows antiguas; constitución dice 3 casas | `specs/*/plan.md`, constitución v1.0.0 |
+| 9 | 🟠 Alta | Sin turno abierto en la casa destino, enviar/recibir traspaso imputa el movimiento al **turno #1** (en prod existe → stock cargado a un turno ajeno sin error). Requiere decisión de negocio | `RecibirTraspasoUseCase.php:108,121`, `EnviarTraspasoUseCase.php:201`; test incompleto en `ContratoAppGarzonTest` |
+| 10 | 🟡 Media | Fallbacks a ids fijos cuando falta un dato: `sucursal_id ?? 1` en bajas, `producto_id ?? 2` en auditoría | `TransformacionController.php:68`, `CalcularAuditoriaUseCase.php:42` |
+
+## Red de seguridad (Fase 0, 2026-12-01)
+- **Contrato congelado de la app de garzones**: `backend/tests/Feature/ContratoAppGarzonTest.php` recorre los endpoints que usa la app y fija los tipos que castea. En esos endpoints solo se agregan campos; si el test falla, el cambio del backend está mal.
+- **CI** (`.github/workflows/ci.yml`): PHPUnit en PHP 8.2 sobre SQLite **y MySQL**, `flutter analyze` + `flutter test`, build web.
+- **Telemetría de clientes**: la app envía `X-App-Cliente`/`X-App-Version`; `php artisan api:clientes [--sin-token]` muestra versiones en uso y rutas llamadas sin token (insumo para exigir `auth:sanctum` en la Fase 1).
+- Corregido: traspasos, compras y auditorías quedaban a nombre del usuario #1/#2 porque `$request->user()` no resolvía el token Sanctum.

@@ -171,9 +171,7 @@ class LotesCierreSombraTest extends TestCase
 
     public function test_encargada_registrada_gana_al_alias_del_texto(): void
     {
-        DB::statement('PRAGMA ignore_check_constraints = ON');
-        Usuario::create(['nombre' => 'Ana', 'apellido' => 'Perez', 'rol' => 'cajera', 'pin_hash' => 'test', 'activo' => true, 'sucursal_actual_id' => $this->casa->id]);
-        DB::statement('PRAGMA ignore_check_constraints = OFF');
+        $this->sinChecksDeEnumEnSqlite(fn () => Usuario::create(['nombre' => 'Ana', 'apellido' => 'Perez', 'rol' => 'cajera', 'pin_hash' => 'test', 'activo' => true, 'sucursal_actual_id' => $this->casa->id]));
         Sucursal::create(['nombre' => 'Otra', 'codigo' => 'OT', 'alias_documentos' => 'otra', 'activo' => true]);
         $this->extraer(['planilla_ventas', [...$this->planilla(), 'encargada' => 'Ana Perez']]);
         $this->registrar($this->inbound(['remote_jid' => 'global@g.us', 'raw_text' => 'otra']));

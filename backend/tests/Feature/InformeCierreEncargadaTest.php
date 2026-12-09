@@ -393,12 +393,10 @@ class InformeCierreEncargadaTest extends TestCase
     public function test_el_prompt_usa_el_personal_registrado_y_no_nombres_fijos(): void
     {
         // El rol 'cajera' se agrega con ALTER solo en MySQL; en SQLite de tests se omite el CHECK del enum
-        \Illuminate\Support\Facades\DB::statement('PRAGMA ignore_check_constraints = ON');
-        Usuario::create([
+        $this->sinChecksDeEnumEnSqlite(fn () => Usuario::create([
             'nombre' => 'Rosa', 'apellido' => 'Encargada', 'codigo' => 'C01', 'rol' => 'cajera',
             'pin_hash' => bcrypt('5678'), 'activo' => true, 'sucursal_actual_id' => $this->casa->id,
-        ]);
-        \Illuminate\Support\Facades\DB::statement('PRAGMA ignore_check_constraints = OFF');
+        ]));
         config(['services.gemini.api_key' => 'test-key']);
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
             'candidates' => [['content' => ['parts' => [['text' => json_encode($this->planillaIa('Rosa Encargada', 100))]]]]],

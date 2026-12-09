@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import '../config/api_config.dart';
+import '../config/app_version.dart';
 
 class ApiClient {
   final ApiConfig config;
@@ -14,6 +15,8 @@ class ApiClient {
         headers: {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
+          'X-App-Cliente': AppVersion.cliente,
+          'X-App-Version': AppVersion.actual,
         },
       ),
     );
