@@ -1,6 +1,6 @@
 # Spec 006 · Corrección de conteos — Fase 1 (urgente)
 
-**Estado:** implementado en local, pendiente de QA manual (2026-12-08) · **Rama:** `fix/fase-1-conteos` · **Flujo:** `/nueva-tarea` (Codex programa, Claude PM + QA)
+**Estado:** backend en producción desde 2026-12-08 (`60a3f31`); falta repartir APK 1.6.1+8 y QA con barmans · **Rama:** `fix/fase-1-conteos` · **Flujo:** `/nueva-tarea` (Codex programa, Claude PM + QA)
 
 ## Problema
 
