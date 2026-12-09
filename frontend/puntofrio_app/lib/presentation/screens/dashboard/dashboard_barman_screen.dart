@@ -24,6 +24,7 @@ class _DashboardBarmanScreenState extends ConsumerState<DashboardBarmanScreen> {
   String _reconteoTipo = 'apertura';
   String? _reconteoMotivo;
   int? _turnoActivoId;
+  int? _turnoReconteoId;
 
   @override
   void initState() {
@@ -49,28 +50,45 @@ class _DashboardBarmanScreenState extends ConsumerState<DashboardBarmanScreen> {
         if (mounted) {
           setState(() {
             _turnoActivoId = id;
-            _permiteReconteo = d['permite_reconteo'] == true || d['permite_reconteo'] == 1;
-            _reconteoTipo = (d['reconteo_tipo'] ?? 'apertura').toString();
-            _reconteoMotivo = d['reconteo_motivo']?.toString();
-          });
-        }
-      } else {
-        if (mounted) {
-          setState(() {
-            _permiteReconteo = false;
           });
         }
       }
     } catch (_) {}
+    if (mounted) await _consultarReconteoPendiente();
+  }
+
+  Future<void> _consultarReconteoPendiente() async {
+    int? turnoId;
+    String tipo = 'apertura';
+    String? motivo;
+    try {
+      final res = await ref.read(apiClientProvider).get('/turnos/reconteo-pendiente');
+      if (res.statusCode == 200 && res.data['success'] == true) {
+        final datos = res.data['data'] as Map<String, Object?>?;
+        if (datos != null) {
+          turnoId = datos['turno_id'] as int;
+          tipo = datos['reconteo_tipo'] as String? ?? 'apertura';
+          motivo = datos['reconteo_motivo'] as String?;
+        }
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _turnoReconteoId = turnoId;
+      _permiteReconteo = turnoId != null;
+      _reconteoTipo = tipo;
+      _reconteoMotivo = motivo;
+    });
   }
 
   Future<void> _abrirPantallaReconteo(BuildContext context) async {
+    if (_turnoReconteoId == null) return;
     final tipo = _reconteoTipo == 'cierre' ? TipoOperacionCorte.cierre : TipoOperacionCorte.apertura;
     final res = await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => CorteInventarioScreen(
           tipoOperacion: tipo,
-          turnoId: _turnoActivoId,
+          turnoId: _turnoReconteoId,
           esModoReconteo: true,
           reconteoTipo: _reconteoTipo,
         ),
@@ -728,9 +746,6 @@ class _DashboardBarmanScreenState extends ConsumerState<DashboardBarmanScreen> {
         if (mounted) {
           setState(() {
             _turnoActivoId = id;
-            _permiteReconteo = d['permite_reconteo'] == true || d['permite_reconteo'] == 1;
-            _reconteoTipo = (d['reconteo_tipo'] ?? 'apertura').toString();
-            _reconteoMotivo = d['reconteo_motivo']?.toString();
           });
         }
         return id;

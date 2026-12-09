@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/conteo/borrador_conteo.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/bottle_fraction_selector.dart';
 import 'cierre_turno_pdf_service.dart';
@@ -37,6 +37,9 @@ class CorteInventarioScreen extends ConsumerStatefulWidget {
 class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
   bool _isLoading = false;
   bool _isSubmitting = false;
+  bool _errorCarga = false;
+  BorradorConteoStore? _borradores;
+  late final ClaveBorradorConteo? _claveBorrador;
   String _tipoTurnoSeleccionado = 'dia';
 
   // Buscador reactivo
@@ -46,14 +49,21 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
   // Lista de productos con sus cantidades seleccionadas
   final List<Map<String, dynamic>> _items = [];
 
-  String get _draftKey {
-    final sucursalId = ref.read(authProvider).sucursalId ?? 1;
-    return 'corte_draft_${sucursalId}_${widget.tipoOperacion.name}';
-  }
-
   @override
   void initState() {
     super.initState();
+    final auth = ref.read(authProvider);
+    _claveBorrador = auth.usuarioId == null || auth.sucursalId == null
+        ? null
+        : ClaveBorradorConteo(
+            usuarioId: auth.usuarioId!,
+            sucursalId: auth.sucursalId!,
+            tipoOperacion: widget.tipoOperacion.name,
+            esReconteo: widget.esModoReconteo,
+            turnoId: widget.tipoOperacion == TipoOperacionCorte.apertura && !widget.esModoReconteo
+                ? null
+                : widget.turnoId ?? auth.turnoActivoId,
+          );
     _cargarProductosRemotos();
   }
 
@@ -77,86 +87,57 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
   }
 
   Future<void> _guardarBorrador() async {
+    final clave = _claveBorrador;
+    if (clave == null || _isLoading || _errorCarga) return;
+    final cantidades = <String, double>{};
+    final provisionales = <Map<String, Object?>>[];
+    for (final item in _items) {
+      if (item['es_provisional'] == true) {
+        provisionales.add(Map<String, Object?>.of(item));
+      } else if (item['producto_id'] != null) {
+        cantidades['p_${item['producto_id']}'] =
+            (item['cantidad'] as num?)?.toDouble() ?? 0;
+      }
+    }
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final data = _items.map((i) => {
-        'producto_id': i['producto_id'],
-        'nombre': i['nombre'],
-        'producto_nombre': i['producto_nombre'],
-        'nombre_provisional': i['nombre_provisional'],
-        'es_provisional': i['es_provisional'] ?? false,
-        'es_licor': i['es_licor'] ?? false,
-        'cantidad': i['cantidad'] ?? 0.0,
-        'cantidad_inicial': i['cantidad_inicial'] ?? 0.0,
-        'ingresos': i['ingresos'] ?? 0.0,
-        'rellenos': i['rellenos'] ?? 0.0,
-        'bajas': i['bajas'] ?? 0.0,
-        'total_disponible': i['total_disponible'] ?? 0.0,
-      }).toList();
-      await prefs.setString(_draftKey, jsonEncode(data));
+      await _borradores?.guardar(clave, BorradorConteo(
+        guardadoEn: DateTime.now(),
+        tipoTurno: _tipoTurnoSeleccionado,
+        cantidades: cantidades,
+        provisionales: provisionales,
+      ));
     } catch (_) {}
   }
 
   Future<void> _restaurarBorradorSiExiste() async {
+    final clave = _claveBorrador;
+    if (clave == null) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_draftKey);
-      if (raw != null && raw.isNotEmpty) {
-        final List list = jsonDecode(raw);
-        if (list.isNotEmpty) {
-          final Map<String, double> draftMap = {};
-          final List<Map<String, dynamic>> provisionalesDraft = [];
-
-          for (var it in list) {
-            if (it['es_provisional'] == true) {
-              provisionalesDraft.add(Map<String, dynamic>.from(it));
-            } else if (it['producto_id'] != null) {
-              draftMap['p_${it['producto_id']}'] = (it['cantidad'] as num?)?.toDouble() ?? 0.0;
-            }
-          }
-
-          bool huboRestauracion = false;
-          for (var item in _items) {
-            final pid = item['producto_id'];
-            if (pid != null && draftMap.containsKey('p_$pid')) {
-              final cant = draftMap['p_$pid']!;
-              if (cant > 0) {
-                item['cantidad'] = cant;
-                item['cantidad_inicial'] = cant;
-                huboRestauracion = true;
-              }
-            }
-          }
-
-          for (var prov in provisionalesDraft) {
-            final yaExiste = _items.any((i) =>
-                i['es_provisional'] == true &&
-                i['nombre_provisional'] == prov['nombre_provisional']);
-            if (!yaExiste) {
-              _items.insert(0, prov);
-              huboRestauracion = true;
-            }
-          }
-
-          if (huboRestauracion && mounted) {
-            setState(() {});
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                backgroundColor: Color(0xFF1E3A8A),
-                duration: Duration(seconds: 2),
-                content: Text('💾 Borrador local recuperado. Cantidades intactas.'),
-              ),
-            );
-          }
-        }
-      }
+      final borrador = await _borradores?.leer(clave);
+      if (borrador == null || !mounted) return;
+      final restaurados = aplicarBorrador(_items, borrador,
+          esApertura: widget.tipoOperacion == TipoOperacionCorte.apertura);
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(restaurados);
+        _tipoTurnoSeleccionado = borrador.tipoTurno ?? _tipoTurnoSeleccionado;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFF1E3A8A),
+          duration: Duration(seconds: 2),
+          content: Text('💾 Borrador local recuperado. Cantidades intactas.'),
+        ),
+      );
     } catch (_) {}
   }
 
   Future<void> _purgarBorrador() async {
+    final clave = _claveBorrador;
+    if (clave == null) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_draftKey);
+      await _borradores?.borrar(clave);
     } catch (_) {}
   }
 
@@ -165,7 +146,15 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
     Map<String, double>? cantidadesRespaldo,
     List<Map<String, dynamic>>? provisionalesRespaldo,
   }) async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorCarga = false;
+    });
+    try {
+      _borradores ??= BorradorConteoStore(await SharedPreferences.getInstance());
+      await _borradores!.purgarFormatoAntiguo();
+    } catch (_) {}
+    if (!mounted) return;
     try {
       final apiClient = ref.read(apiClientProvider);
       final auth = ref.read(authProvider);
@@ -175,9 +164,17 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
 
       // Si es Modo Reconteo o Cierre de Turno, cargar el corte inicial/acumulado del turno
       final bool esReconteo = widget.esModoReconteo;
-      if ((widget.tipoOperacion == TipoOperacionCorte.cierre || esReconteo) && turnoId != null) {
+      if (widget.tipoOperacion == TipoOperacionCorte.cierre || esReconteo) {
+        if (turnoId == null) throw StateError('No se encontró el turno del conteo.');
         final resTurno = await apiClient.get('/turnos/$turnoId/corte-inicial');
-        if (resTurno.statusCode == 200 && resTurno.data['data'] != null && resTurno.data['data']['items'] != null) {
+        if (resTurno.statusCode != 200 || resTurno.data['success'] != true || resTurno.data['data']?['items'] is! List) {
+          throw StateError('No se pudo cargar el conteo del turno.');
+        }
+        if (resTurno.data['data']['items'] != null) {
+          final tipoTurno = resTurno.data['data']['tipo_turno'];
+          if (tipoTurno == 'dia' || tipoTurno == 'noche') {
+            _tipoTurnoSeleccionado = tipoTurno as String;
+          }
           final List list = resTurno.data['data']['items'];
           for (var p in list) {
             final rawTipo = (p['tipo_producto'] ?? p['tipo'] ?? '').toString();
@@ -227,9 +224,12 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
           }
         }
       } else {
-        // Apertura o fallback: cargar catálogo general de productos activos
+        // Apertura: cargar catálogo general de productos activos
         final res = await apiClient.get('/productos/corte');
-        if (res.statusCode == 200 && res.data['data'] != null) {
+        if (res.statusCode != 200 || res.data['success'] != true || res.data['data'] is! List) {
+          throw StateError('No se pudo cargar el catálogo.');
+        }
+        if (res.data['data'] != null) {
           final List list = res.data['data'];
           for (var p in list) {
             final rawTipo = (p['tipo_producto'] ?? p['tipo'] ?? '').toString();
@@ -280,47 +280,17 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
         }
       }
 
-      if (nuevosItems.isNotEmpty) {
-        setState(() {
-          _items.clear();
-          _items.addAll(nuevosItems);
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _items.clear();
+        _items.addAll(nuevosItems);
+      });
 
       if (!preservarCantidades) {
         await _restaurarBorradorSiExiste();
       }
     } catch (_) {
-      // Fallback local si ocurre falla de red
-      if (_items.isEmpty) {
-        _items.addAll([
-          {
-            'producto_id': 1,
-            'nombre': 'Corona en Lata 355ml (Insumo)',
-            'producto_nombre': 'Corona en Lata 355ml',
-            'es_licor': false,
-            'cantidad': 0.0,
-            'cantidad_inicial': 0.0,
-            'ingresos': 0.0,
-            'rellenos': 0.0,
-            'bajas': 0.0,
-            'total_disponible': 0.0,
-          },
-          {
-            'producto_id': 2,
-            'nombre': 'Corona en Botella 355ml (Terminado)',
-            'producto_nombre': 'Corona en Botella 355ml',
-            'es_licor': false,
-            'cantidad': 0.0,
-            'cantidad_inicial': 0.0,
-            'ingresos': 0.0,
-            'rellenos': 0.0,
-            'bajas': 0.0,
-            'total_disponible': 0.0,
-          },
-        ]);
-        await _restaurarBorradorSiExiste();
-      }
+      if (mounted) setState(() => _errorCarga = true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -345,7 +315,7 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
       provisionalesRespaldo: provisionales,
     );
 
-    if (mounted) {
+    if (mounted && !_errorCarga) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: Colors.green,
@@ -487,6 +457,7 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
   }
 
   Future<void> _confirmarOperacion() async {
+    if (_isLoading || _errorCarga || _isSubmitting) return;
     final auth = ref.read(authProvider);
     final sucursalId = auth.sucursalId ?? 1;
     final sucursalNombre = auth.sucursalNombre ?? 'Sucursal $sucursalId';
@@ -506,6 +477,32 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
         })
         .toList();
 
+    if (widget.tipoOperacion == TipoOperacionCorte.apertura && !widget.esModoReconteo) {
+      final resumen = ResumenConteo.de(_items);
+      final confirmar = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('¿Grabar conteo inicial?'),
+          content: Text(
+            '${resumen.conCantidad} productos con cantidad\n'
+            '${resumen.enCero} productos en cero\n'
+            'Turno: ${_tipoTurnoSeleccionado == 'dia' ? 'Día' : 'Noche'}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Revisar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Grabar conteo'),
+            ),
+          ],
+        ),
+      );
+      if (confirmar != true || !mounted) return;
+    }
+
     if (widget.tipoOperacion == TipoOperacionCorte.cierre) {
       final confirmar = await showDialog<bool>(
         context: context,
@@ -513,7 +510,7 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
           backgroundColor: const Color(0xFF1B2332),
           title: const Text('¿Confirmar Cierre de Turno?', style: TextStyle(color: Colors.white)),
           content: const Text(
-            '¡ATENCIÓN! Por regla constitucional de inmutabilidad, una vez cerrado el corte de inventario final, este no podrá modificarse.',
+            'Una vez grabado, el conteo final solo se puede corregir con autorización del administrador.',
             style: TextStyle(color: Colors.white70),
           ),
           actions: [
@@ -524,13 +521,13 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC0392B)),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Confirmar e Inmutabilizar', style: TextStyle(color: Colors.white)),
+              child: const Text('Grabar conteo final', style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
       );
 
-      if (confirmar != true) return;
+      if (confirmar != true || !mounted) return;
     }
 
     setState(() => _isSubmitting = true);
@@ -1142,7 +1139,28 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: Colors.amberAccent))
-          : Column(
+          : _errorCarga
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'No se pudo cargar la lista de productos. Revisa la conexión.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: _cargarProductosRemotos,
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : Column(
               children: [
                 // Banner superior de instrucción
                 Container(
@@ -1255,7 +1273,10 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                           selectedColor: const Color(0xFFE67E22),
                           labelStyle: const TextStyle(color: Colors.white),
                           onSelected: (val) {
-                            if (val) setState(() => _tipoTurnoSeleccionado = 'dia');
+                            if (val) {
+                              setState(() => _tipoTurnoSeleccionado = 'dia');
+                              _guardarBorrador();
+                            }
                           },
                         ),
                         ChoiceChip(
@@ -1264,7 +1285,10 @@ class _CorteInventarioScreenState extends ConsumerState<CorteInventarioScreen> {
                           selectedColor: const Color(0xFF8E44AD),
                           labelStyle: const TextStyle(color: Colors.white),
                           onSelected: (val) {
-                            if (val) setState(() => _tipoTurnoSeleccionado = 'noche');
+                            if (val) {
+                              setState(() => _tipoTurnoSeleccionado = 'noche');
+                              _guardarBorrador();
+                            }
                           },
                         ),
                       ],

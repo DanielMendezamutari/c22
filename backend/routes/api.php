@@ -18,6 +18,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/transformaciones/baja', [TransformacionController::class, 'registrarBaja']);
 
     // Cobro a Cajera y Resumen Dinámico - User Story 1 & User Story 24
+    Route::get('/turnos/reconteo-pendiente', [TurnoController::class, 'reconteoPendiente']);
     Route::get('/turnos/{id}/resumen-cajera', [TurnoController::class, 'resumenCajera']);
     Route::post('/turnos/{id}/cobro-recibido', [TurnoController::class, 'cobroRecibido']);
     Route::post('/turnos/{id}/confirmar-pago-comision', [TurnoController::class, 'confirmarPagoComision']);

@@ -226,14 +226,18 @@ class BottleFractionSelector extends StatelessWidget {
                     color: !esNegativo ? Colors.amberAccent : const Color(0xFFE74C3C),
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    !esNegativo
-                        ? 'Salida / Venta estimada: ${salidaEstimada.toStringAsFixed(2)} botellas'
-                        : '¡Conteo mayor al disponible (+${(-salidaEstimada).toStringAsFixed(2)})!',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: !esNegativo ? Colors.amberAccent : const Color(0xFFE74C3C),
+                  Flexible(
+                    child: Text(
+                      !esNegativo
+                          ? 'Salida / Venta estimada: ${salidaEstimada.toStringAsFixed(2)} botellas'
+                          : '¡Conteo mayor al disponible (+${(-salidaEstimada).toStringAsFixed(2)})!',
+                      softWrap: true,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: !esNegativo ? Colors.amberAccent : const Color(0xFFE74C3C),
+                      ),
                     ),
                   ),
                 ],
@@ -258,38 +262,40 @@ class BottleFractionSelector extends StatelessWidget {
               const SizedBox(width: 8),
 
               // Unidades Enteras (Toque para editar directamente con teclado numérico)
-              InkWell(
-                onTap: () => _mostrarDialogoEdicionDirecta(context),
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF141923),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF3498DB).withOpacity(0.4), width: 1.5),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '$enteros',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.w900,
+              Expanded(
+                child: InkWell(
+                  onTap: () => _mostrarDialogoEdicionDirecta(context),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF141923),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF3498DB).withOpacity(0.4), width: 1.5),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '$enteros',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 26,
+                                fontWeight: FontWeight.w900,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.edit, size: 14, color: Color(0xFF3498DB)),
-                        ],
-                      ),
-                      const Text(
-                        'Tocar para escribir',
-                        style: TextStyle(color: Color(0xFF5DADE2), fontSize: 10, fontWeight: FontWeight.bold),
-                      ),
-                    ],
+                            const SizedBox(width: 4),
+                            const Icon(Icons.edit, size: 14, color: Color(0xFF3498DB)),
+                          ],
+                        ),
+                        const Text(
+                          'Tocar para escribir',
+                          style: TextStyle(color: Color(0xFF5DADE2), fontSize: 10, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -304,7 +310,7 @@ class BottleFractionSelector extends StatelessWidget {
                 icon: const Icon(Icons.add, color: Colors.white),
                 onPressed: () => _updateValue(enteros + 1, fraccion),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
 
               // Gráfico de botella estilizada con nivel de líquido
               _buildBottleGraphic(fraccion),

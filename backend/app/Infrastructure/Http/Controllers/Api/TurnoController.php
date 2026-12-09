@@ -244,6 +244,13 @@ class TurnoController extends Controller
                 ->get()
                 ->keyBy('producto_id');
 
+            // El cierre guardado se expone aparte para precargar su corrección
+            // sin cambiar el significado de cantidad/cantidad_inicial.
+            $cortesFinales = CorteInventario::where('turno_id', $id)
+                ->whereIn('tipo_corte', ['final', 'cierre'])
+                ->get();
+            $finalesPorProducto = $cortesFinales->whereNotNull('producto_id')->keyBy('producto_id');
+
             // Movimientos del turno
             $movs = \App\Infrastructure\Persistence\Eloquent\Models\MovimientoInventario::with('producto')
                 ->where('turno_id', $id)
@@ -252,7 +259,7 @@ class TurnoController extends Controller
             $movsPorProd = $movs->groupBy('producto_id');
 
             // Todos los IDs involucrados en el turno
-            $todosProductoIds = $cortesIniciales->keys()->merge($movsPorProd->keys())->unique();
+            $todosProductoIds = $cortesIniciales->keys()->merge($movsPorProd->keys())->merge($finalesPorProducto->keys())->unique();
 
             // Cargar productos del catálogo ordenados alfabéticamente
             $productos = \App\Infrastructure\Persistence\Eloquent\Models\Producto::whereIn('id', $todosProductoIds)
@@ -260,7 +267,7 @@ class TurnoController extends Controller
                 ->get()
                 ->keyBy('id');
 
-            $items = $productos->map(function ($prod) use ($cortesIniciales, $movsPorProd) {
+            $items = $productos->map(function ($prod) use ($cortesIniciales, $movsPorProd, $finalesPorProducto) {
                 $pid = $prod->id;
                 $corte = $cortesIniciales->get($pid);
                 $pMovs = $movsPorProd->get($pid) ?? collect();
@@ -286,6 +293,7 @@ class TurnoController extends Controller
                     'tipo_producto' => $prod->tipo ?? 'terminado',
                     'cantidad' => $inicial,
                     'cantidad_inicial' => $inicial,
+                    'cantidad_final' => $finalesPorProducto->has($pid) ? (float) $finalesPorProducto->get($pid)->cantidad : null,
                     'ingresos' => $ingresos,
                     'rellenos_producidos' => $rellenosProd,
                     'rellenos_consumidos' => $rellenosCons,
@@ -302,9 +310,16 @@ class TurnoController extends Controller
                 ->where('es_provisional', true)
                 ->get();
 
-            $itemsProvisionales = $cortesProvisionales->map(function ($corte) {
+            $finalesProvisionales = $cortesFinales->where('es_provisional', true)->keyBy('nombre_provisional');
+            $inicialesProvisionales = $cortesProvisionales->keyBy('nombre_provisional');
+            $provisionales = $cortesProvisionales->concat(
+                $finalesProvisionales->reject(fn ($corte) => $inicialesProvisionales->has($corte->nombre_provisional))
+            );
+            $itemsProvisionales = $provisionales->map(function ($corte) use ($inicialesProvisionales, $finalesProvisionales) {
                 $nombre = $corte->nombre_provisional ?? 'Producto Provisional';
-                $cant = (float) $corte->cantidad;
+                $inicial = $inicialesProvisionales->get($corte->nombre_provisional);
+                $final = $finalesProvisionales->get($corte->nombre_provisional);
+                $cant = $inicial ? (float) $inicial->cantidad : 0.0;
                 return [
                     'producto_id' => null,
                     'nombre' => $nombre,
@@ -313,6 +328,7 @@ class TurnoController extends Controller
                     'tipo_producto' => $corte->es_licor ? 'licor' : 'terminado',
                     'cantidad' => $cant,
                     'cantidad_inicial' => $cant,
+                    'cantidad_final' => $final ? (float) $final->cantidad : null,
                     'ingresos' => 0.0,
                     'rellenos_producidos' => 0.0,
                     'rellenos_consumidos' => 0.0,
@@ -410,7 +426,9 @@ class TurnoController extends Controller
     {
         try {
             $query = \App\Infrastructure\Persistence\Eloquent\Models\Turno::with(['sucursal', 'usuario'])
-                ->whereIn('estado', ['cerrado', 'cobrado', 'auditado'])
+                ->whereIn('estado', $request->boolean('incluir_abiertos')
+                    ? ['cerrado', 'cobrado', 'auditado', 'abierto']
+                    : ['cerrado', 'cobrado', 'auditado'])
                 ->orderBy('id', 'desc');
 
             if ($request->filled('sucursal_id') && (int) $request->sucursal_id > 0) {
@@ -501,11 +519,48 @@ class TurnoController extends Controller
         }
     }
 
+    public function reconteoPendiente(Request $request): JsonResponse
+    {
+        $user = auth('sanctum')->user() ?? $request->user();
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Debes iniciar sesión para consultar correcciones pendientes.',
+            ], 401);
+        }
+
+        $turno = Turno::where('barman_id', $user->id)
+            ->where('permite_reconteo', true)
+            ->latest('fecha_apertura')
+            ->orderByDesc('id')
+            ->first();
+
+        return response()->json([
+            'success' => true,
+            'data' => $turno ? [
+                'turno_id' => $turno->id,
+                'sucursal_id' => $turno->sucursal_id,
+                'estado' => $turno->estado,
+                'tipo_turno' => $turno->tipo_turno,
+                'reconteo_tipo' => $turno->reconteo_tipo,
+                'reconteo_motivo' => $turno->reconteo_motivo,
+                'fecha_apertura' => $turno->fecha_apertura?->toIso8601String(),
+            ] : null,
+        ]);
+    }
+
     public function autorizarReconteo(Request $request, int $id): JsonResponse
     {
         try {
             $user = auth('sanctum')->user() ?? $request->user();
-            if ($user && $user->rol !== 'admin') {
+            if (!$user) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Debes iniciar sesión para autorizar reconteos.',
+                ], 401);
+            }
+
+            if ($user->rol !== 'admin') {
                 return response()->json([
                     'success' => false,
                     'error' => 'Solo un usuario con rol de Administrador puede autorizar reconteos.',
@@ -531,7 +586,7 @@ class TurnoController extends Controller
             $turno->update([
                 'permite_reconteo' => true,
                 'reconteo_tipo' => $tipoCorte,
-                'reconteo_autorizado_por_id' => $user?->id ?? 1,
+                'reconteo_autorizado_por_id' => $user->id,
                 'reconteo_autorizado_at' => now(),
                 'reconteo_motivo' => $motivo,
             ]);
@@ -566,6 +621,13 @@ class TurnoController extends Controller
                     'success' => false,
                     'error' => "El turno #{$id} no existe.",
                 ], 404);
+            }
+
+            if ($user && $user->rol !== 'admin' && (int) $user->id !== (int) $turno->barman_id) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Solo el barman de este turno o un administrador puede aplicar esta corrección.',
+                ], 403);
             }
 
             if (!$turno->permite_reconteo) {

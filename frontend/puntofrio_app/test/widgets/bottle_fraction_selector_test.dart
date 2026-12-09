@@ -4,6 +4,48 @@ import 'package:puntofrio_app/presentation/widgets/bottle_fraction_selector.dart
 
 void main() {
   group('BottleFractionSelector Widget Tests', () {
+    testWidgets('Cierre con cifras grandes no se desborda a 360 px', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      for (final valor in [2469.50, 0.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BottleFractionSelector(
+                value: valor,
+                onChanged: (_) {},
+                productName: 'Producto de prueba',
+                esCierre: true,
+                cantidadInicial: 1234.75,
+                ingresos: 1234.75,
+                totalDisponible: 1234.75,
+              ),
+            ),
+          ),
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(
+            valor > 1234.75
+                ? '¡Conteo mayor al disponible (+1234.75)!'
+                : 'Salida / Venta estimada: 1234.75 botellas',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Inició: 1234.75  |  Ingresos: +1234.75  |  Disp: 1234.75',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+      }
+    });
+
     testWidgets('Muestra correctamente unidades enteras, etiqueta y fraccion', (WidgetTester tester) async {
       double valorActual = 2.50;
 

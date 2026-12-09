@@ -692,7 +692,7 @@ class _ModalReconteoSelectorState extends ConsumerState<_ModalReconteoSelector> 
     setState(() => _isLoading = true);
     try {
       final client = ref.read(apiClientProvider);
-      final res = await client.get('/turnos/historial-cortes');
+      final res = await client.get('/turnos/historial-cortes?incluir_abiertos=1');
       if (res.statusCode == 200 && res.data['success'] == true) {
         final List list = res.data['data'] ?? [];
         setState(() {

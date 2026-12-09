@@ -4,5 +4,5 @@
 /// falla en CI si se desfasan.
 class AppVersion {
   static const String cliente = 'puntofrio_app';
-  static const String actual = '1.6.0+7';
+  static const String actual = '1.6.1+8';
 }
