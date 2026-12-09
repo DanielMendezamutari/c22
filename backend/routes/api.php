@@ -2,6 +2,7 @@
 
 use App\Infrastructure\Http\Controllers\Api\TransformacionController;
 use App\Infrastructure\Http\Controllers\Api\TurnoController;
+use App\Infrastructure\Http\Controllers\Api\CorreccionConteoController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -18,6 +19,11 @@ Route::prefix('v1')->group(function () {
     Route::post('/transformaciones/baja', [TransformacionController::class, 'registrarBaja']);
 
     // Cobro a Cajera y Resumen Dinámico - User Story 1 & User Story 24
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/turnos/correcciones-hoy', [CorreccionConteoController::class, 'correccionesHoy']);
+        Route::get('/turnos/{id}/correcciones', [CorreccionConteoController::class, 'correcciones']);
+        Route::post('/turnos/{id}/autocorreccion-inicial', [CorreccionConteoController::class, 'autocorreccionInicial']);
+    });
     Route::get('/turnos/reconteo-pendiente', [TurnoController::class, 'reconteoPendiente']);
     Route::get('/turnos/{id}/resumen-cajera', [TurnoController::class, 'resumenCajera']);
     Route::post('/turnos/{id}/cobro-recibido', [TurnoController::class, 'cobroRecibido']);

@@ -10,6 +10,7 @@ class TurnoCorregible {
   final DateTime? cierre;
   final int conteoInicial;
   final int conteoFinal;
+  final int correccionesBarman;
   final bool permisoPendiente;
   final String? permisoTipo;
   final String? motivo;
@@ -28,6 +29,7 @@ class TurnoCorregible {
         conteoInicial =
             (json['conteo_inicial_productos'] as num?)?.toInt() ?? 0,
         conteoFinal = (json['conteo_final_productos'] as num?)?.toInt() ?? 0,
+        correccionesBarman = (json['correcciones_barman'] as num?)?.toInt() ?? 0,
         permisoPendiente = json['permite_reconteo'] == true,
         permisoTipo = json['reconteo_tipo'] as String?,
         motivo = json['reconteo_motivo'] as String?,
@@ -150,3 +152,29 @@ const motivosRapidos = [
   'Producto olvidado',
   'Contó otra caja',
 ];
+
+String cantidadCorreccion(Object? valor) {
+  final numero = valor is num ? valor : num.tryParse('$valor');
+  if (numero == null) return '—';
+  return numero.toStringAsFixed(2)
+      .replaceFirst(RegExp(r'\.?0+$'), '')
+      .replaceAll('.', ',');
+}
+
+String horaCorreccion(Object? valor) {
+  final fecha = valor is String ? DateTime.tryParse(valor) : null;
+  if (fecha == null) return 'Sin hora';
+  // ISO con zona se convierte a UTC-4; los datos sin zona ya son hora de La Paz.
+  final local = fecha.isUtc ? fecha.subtract(const Duration(hours: 4)) : fecha;
+  return _hora(local);
+}
+
+String origenCorreccion(Map<String, Object?> correccion) =>
+    correccion['origen'] == 'barman'
+        ? 'Corrección propia del barman'
+        : 'Con permiso de ${correccion['admin_nombre'] ?? 'administrador no disponible'}';
+
+String lineaCambioCorreccion(Map<String, Object?> cambio) =>
+    '${cambio['nombre_producto'] ?? 'Producto'}: '
+    '${cantidadCorreccion(cambio['valor_anterior'])} → '
+    '${cantidadCorreccion(cambio['valor_nuevo'])}';

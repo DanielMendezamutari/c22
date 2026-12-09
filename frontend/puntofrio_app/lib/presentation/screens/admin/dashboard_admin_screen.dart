@@ -24,6 +24,7 @@ class DashboardAdminScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardAdminScreenState extends ConsumerState<DashboardAdminScreen> {
+  int? _correccionesHoy;
   bool _esCelularMaestro = false;
   bool _isLoadingDispositivos = false;
   List<Map<String, dynamic>> _discrepanciasPendientes = [];
@@ -34,6 +35,18 @@ class _DashboardAdminScreenState extends ConsumerState<DashboardAdminScreen> {
     super.initState();
     _cargarDispositivos();
     _cargarDiscrepancias();
+    _cargarCorreccionesHoy();
+  }
+
+  Future<void> _cargarCorreccionesHoy() async {
+    int? total;
+    try {
+      final res = await ref.read(apiClientProvider).get('/turnos/correcciones-hoy');
+      if (res.data['success'] == true) {
+        total = (res.data['data']?['total'] as num?)?.toInt();
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _correccionesHoy = total);
   }
 
   Future<void> _cargarDispositivos() async {
@@ -293,7 +306,10 @@ class _DashboardAdminScreenState extends ConsumerState<DashboardAdminScreen> {
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white70),
             tooltip: 'Actualizar alertas',
-            onPressed: _cargarDiscrepancias,
+            onPressed: () {
+              _cargarDiscrepancias();
+              _cargarCorreccionesHoy();
+            },
           ),
           IconButton(
             icon: const Icon(Icons.logout, color: Colors.white70),
@@ -322,6 +338,12 @@ class _DashboardAdminScreenState extends ConsumerState<DashboardAdminScreen> {
       body: SingleChildScrollView(
         child: Column(
           children: [
+            if (_correccionesHoy != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Text('Correcciones de hoy: $_correccionesHoy',
+                    style: const TextStyle(color: Colors.amberAccent)),
+              ),
             // Switch: Dispositivo Personal Maestro
             Container(
               margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -573,7 +595,10 @@ class _DashboardAdminScreenState extends ConsumerState<DashboardAdminScreen> {
                     await Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const CorregirConteoScreen()),
                     );
-                    if (mounted) _cargarDiscrepancias();
+                    if (mounted) {
+                      _cargarDiscrepancias();
+                      _cargarCorreccionesHoy();
+                    }
                   },
                 ),
               ],

@@ -293,102 +293,124 @@ class _DashboardBarmanScreenState extends ConsumerState<DashboardBarmanScreen> {
 
                 showModalBottomSheet(
                   context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
                   backgroundColor: const Color(0xFF1B2332),
                   shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
                   ),
-                  builder: (ctx) => Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'Corte Físico de Inventario',
-                          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 16),
+                  builder: (ctx) => SingleChildScrollView(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Corte Físico de Inventario',
+                            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 16),
 
-                        if (_permiteReconteo) ...[
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.amberAccent, width: 1.5),
+                          if (_permiteReconteo) ...[
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.amberAccent, width: 1.5),
+                              ),
+                              child: ListTile(
+                                leading: const Icon(Icons.restart_alt, color: Colors.amberAccent, size: 30),
+                                title: Text(
+                                  '🔄 CORREGIR RECONTEO (${_reconteoTipo.toUpperCase()})',
+                                  style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold),
+                                ),
+                                subtitle: Text(
+                                  'Autorizado por Admin: ${_reconteoMotivo ?? "Corregir conteo"}. Valores previos precargados.',
+                                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                ),
+                                onTap: () {
+                                  Navigator.of(ctx).pop();
+                                  _abrirPantallaReconteo(context);
+                                },
+                              ),
                             ),
-                            child: ListTile(
-                              leading: const Icon(Icons.restart_alt, color: Colors.amberAccent, size: 30),
-                              title: Text(
-                                '🔄 CORREGIR RECONTEO (${_reconteoTipo.toUpperCase()})',
-                                style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold),
-                              ),
-                              subtitle: Text(
-                                'Autorizado por Admin: ${_reconteoMotivo ?? "Corregir conteo"}. Valores previos precargados.',
-                                style: const TextStyle(color: Colors.white70, fontSize: 12),
-                              ),
-                              onTap: () {
+                            const Divider(color: Colors.white24),
+                          ],
+
+                          // Si hay turno activo: Botón para Ver/Re-imprimir Conteo Inicial las veces que quiera
+                          if (updatedAuth.turnoActivoId != null) ...[
+                            ListTile(
+                              leading: const Icon(Icons.edit_note, color: Colors.amberAccent),
+                              title: const Text('Corregir mi conteo inicial', style: TextStyle(color: Colors.white)),
+                              onTap: () async {
                                 Navigator.of(ctx).pop();
-                                _abrirPantallaReconteo(context);
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => CorteInventarioScreen(
+                                      tipoOperacion: TipoOperacionCorte.apertura,
+                                      turnoId: updatedAuth.turnoActivoId,
+                                      esAutocorreccion: true,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) await _consultarEstadoTurno();
                               },
                             ),
-                          ),
-                          const Divider(color: Colors.white24),
-                        ],
-
-                        // Si hay turno activo: Botón para Ver/Re-imprimir Conteo Inicial las veces que quiera
-                        if (updatedAuth.turnoActivoId != null) ...[
-                          ListTile(
-                            leading: const Icon(Icons.picture_as_pdf, color: Colors.amberAccent),
-                            title: const Text('📄 Ver / Re-imprimir Conteo Inicial', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                            subtitle: Text('Turno #${updatedAuth.turnoActivoId} activo - Generar PDF e imprimir o WhatsApp', style: const TextStyle(color: Colors.white60, fontSize: 12)),
-                            onTap: () {
-                              Navigator.of(ctx).pop();
-                              _verConteoApertura(context, ref, updatedAuth.turnoActivoId!);
-                            },
-                          ),
+                            ListTile(
+                              leading: const Icon(Icons.picture_as_pdf, color: Colors.amberAccent),
+                              title: const Text('📄 Ver / Re-imprimir Conteo Inicial', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              subtitle: Text('Turno #${updatedAuth.turnoActivoId} activo - Generar PDF e imprimir o WhatsApp', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                _verConteoApertura(context, ref, updatedAuth.turnoActivoId!);
+                              },
+                            ),
+                            const Divider(color: Colors.white12),
+                            ListTile(
+                              leading: const Icon(Icons.lock_clock, color: Color(0xFFE74C3C)),
+                              title: const Text('Corte de Cierre (Final de Turno)', style: TextStyle(color: Colors.white)),
+                              subtitle: const Text('Inmutable - Cierra turno y congela corte', style: TextStyle(color: Colors.white60)),
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => CorteInventarioScreen(
+                                      tipoOperacion: TipoOperacionCorte.cierre,
+                                      turnoId: updatedAuth.turnoActivoId,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ] else ...[
+                            ListTile(
+                              leading: const Icon(Icons.login, color: Color(0xFF5DADE2)),
+                              title: const Text('Corte de Apertura (Inicio de Turno)', style: TextStyle(color: Colors.white)),
+                              subtitle: const Text('Asentar stock físico recibido para iniciar turno', style: TextStyle(color: Colors.white60)),
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const CorteInventarioScreen(tipoOperacion: TipoOperacionCorte.apertura),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                           const Divider(color: Colors.white12),
                           ListTile(
-                            leading: const Icon(Icons.lock_clock, color: Color(0xFFE74C3C)),
-                            title: const Text('Corte de Cierre (Final de Turno)', style: TextStyle(color: Colors.white)),
-                            subtitle: const Text('Inmutable - Cierra turno y congela corte', style: TextStyle(color: Colors.white60)),
+                            leading: const Icon(Icons.history, color: Color(0xFF3498DB)),
+                            title: const Text('📜 Historial de Cortes Anteriores', style: TextStyle(color: Colors.white)),
+                            subtitle: const Text('Consultar e imprimir conteos de turnos cerrados', style: TextStyle(color: Colors.white60)),
                             onTap: () {
                               Navigator.of(ctx).pop();
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => CorteInventarioScreen(
-                                    tipoOperacion: TipoOperacionCorte.cierre,
-                                    turnoId: updatedAuth.turnoActivoId,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ] else ...[
-                          ListTile(
-                            leading: const Icon(Icons.login, color: Color(0xFF5DADE2)),
-                            title: const Text('Corte de Apertura (Inicio de Turno)', style: TextStyle(color: Colors.white)),
-                            subtitle: const Text('Asentar stock físico recibido para iniciar turno', style: TextStyle(color: Colors.white60)),
-                            onTap: () {
-                              Navigator.of(ctx).pop();
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const CorteInventarioScreen(tipoOperacion: TipoOperacionCorte.apertura),
-                                ),
-                              );
+                              _mostrarHistorialCortes(context, ref, auth.sucursalId ?? 1);
                             },
                           ),
                         ],
-                        const Divider(color: Colors.white12),
-                        ListTile(
-                          leading: const Icon(Icons.history, color: Color(0xFF3498DB)),
-                          title: const Text('📜 Historial de Cortes Anteriores', style: TextStyle(color: Colors.white)),
-                          subtitle: const Text('Consultar e imprimir conteos de turnos cerrados', style: TextStyle(color: Colors.white60)),
-                          onTap: () {
-                            Navigator.of(ctx).pop();
-                            _mostrarHistorialCortes(context, ref, auth.sucursalId ?? 1);
-                          },
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 );

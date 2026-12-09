@@ -429,6 +429,7 @@ class TurnoController extends Controller
         try {
             $incluirAbiertos = $request->boolean('incluir_abiertos');
             $query = \App\Infrastructure\Persistence\Eloquent\Models\Turno::with(['sucursal', 'usuario'])
+                ->withCount(['auditoriasReconteo as correcciones_barman' => fn ($q) => $q->where('origen', 'barman')])
                 ->whereIn('estado', $incluirAbiertos
                     ? ['cerrado', 'cobrado', 'auditado', 'abierto']
                     : ['cerrado', 'cobrado', 'auditado']);
@@ -479,6 +480,7 @@ class TurnoController extends Controller
                     'reconteo_autorizado_at' => $t->reconteo_autorizado_at ? $t->reconteo_autorizado_at->toIso8601String() : null,
                     'conteo_inicial_productos' => (int) ($conteo->inicial ?? 0),
                     'conteo_final_productos' => (int) ($conteo->final ?? 0),
+                    'correcciones_barman' => (int) $t->correcciones_barman,
                 ];
             });
 
@@ -700,7 +702,7 @@ class TurnoController extends Controller
         }
     }
 
-    public function aplicarReconteo(Request $request, int $id): JsonResponse
+    public function aplicarReconteo(Request $request, int $id, \App\Application\UseCases\Turnos\CorregirConteoUseCase $useCase): JsonResponse
     {
         try {
             $user = auth('sanctum')->user() ?? $request->user();
@@ -741,57 +743,12 @@ class TurnoController extends Controller
 
             $cambiosRealizados = [];
 
-            DB::transaction(function () use ($turno, $tipoCorte, $corteCorregido, $user, &$cambiosRealizados) {
-                $dbTipos = ($tipoCorte === 'apertura') ? ['inicial', 'apertura'] : ['final', 'cierre'];
-
-                // Cortes previos del turno para este tipo
-                $cortesPrevios = CorteInventario::with('producto')
-                    ->where('turno_id', $turno->id)
-                    ->whereIn('tipo_corte', $dbTipos)
-                    ->get();
-
-                $cortesPorProducto = $cortesPrevios->keyBy('producto_id');
-
-                foreach ($corteCorregido as $item) {
-                    $pid = isset($item['producto_id']) && $item['producto_id'] !== null ? (int) $item['producto_id'] : null;
-                    $cantNueva = (float) ($item['cantidad'] ?? 0.0);
-                    $esProv = (bool) ($item['es_provisional'] ?? false);
-                    $nombreProv = $item['nombre_provisional'] ?? ($item['nombre'] ?? null);
-
-                    $corteExistente = null;
-                    if ($pid) {
-                        $corteExistente = $cortesPorProducto->get($pid);
-                    } elseif ($esProv && $nombreProv) {
-                        $corteExistente = $cortesPrevios->where('es_provisional', true)->where('nombre_provisional', $nombreProv)->first();
-                    }
-
-                    $cantAnterior = $corteExistente ? (float) $corteExistente->cantidad : 0.0;
-                    $nombreProd = $corteExistente?->producto?->nombre ?? ($nombreProv ?? "Producto #{$pid}");
-
-                    if (abs($cantNueva - $cantAnterior) > 0.001) {
-                        $diff = round($cantNueva - $cantAnterior, 2);
-                        $cambiosRealizados[] = [
-                            'producto_id' => $pid,
-                            'nombre_producto' => $nombreProd,
-                            'valor_anterior' => $cantAnterior,
-                            'valor_nuevo' => $cantNueva,
-                            'diferencia' => $diff,
-                        ];
-
-                        if ($corteExistente) {
-                            $corteExistente->update(['cantidad' => $cantNueva]);
-                        } else {
-                            CorteInventario::create([
-                                'turno_id' => $turno->id,
-                                'producto_id' => $pid,
-                                'es_provisional' => $esProv,
-                                'nombre_provisional' => $nombreProv,
-                                'tipo_corte' => ($tipoCorte === 'apertura') ? 'inicial' : 'final',
-                                'cantidad' => $cantNueva,
-                            ]);
-                        }
-                    }
+            DB::transaction(function () use ($turno, $tipoCorte, $corteCorregido, $user, $useCase, &$cambiosRealizados) {
+                $turno = Turno::lockForUpdate()->findOrFail($turno->id);
+                if (!$turno->permite_reconteo) {
+                    throw new \DomainException('El permiso de reconteo ya fue consumido.');
                 }
+                $cambiosRealizados = $useCase->corregirAutorizado($turno->id, $tipoCorte, $corteCorregido);
 
                 // Registrar log de auditoría
                 $adminId = $turno->reconteo_autorizado_por_id ?? ($user?->rol === 'admin' ? $user->id : 1);
@@ -801,6 +758,7 @@ class TurnoController extends Controller
                     'turno_id' => $turno->id,
                     'usuario_id' => $usuarioId,
                     'admin_id' => $adminId,
+                    'origen' => 'admin',
                     'tipo_corte' => $tipoCorte,
                     'motivo' => $turno->reconteo_motivo ?? 'Corrección de error de conteo',
                     'detalles_json' => $cambiosRealizados,
