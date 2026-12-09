@@ -115,6 +115,7 @@ Route::prefix('v1')->group(function () {
 
     // Desbloqueo y Aplicación de Reconteo de Inventario - User Story 26
     Route::post('/turnos/{id}/autorizar-reconteo', [TurnoController::class, 'autorizarReconteo']);
+    Route::post('/turnos/{id}/cancelar-reconteo', [TurnoController::class, 'cancelarReconteo']);
     Route::post('/turnos/{id}/aplicar-reconteo', [TurnoController::class, 'aplicarReconteo']);
 
     // Plataforma Web en Tiempo Real (Sync 1 min) y Consola Super Usuario - User Story 27

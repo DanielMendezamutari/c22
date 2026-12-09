@@ -424,18 +424,45 @@ class TurnoController extends Controller
 
     public function historialCortes(Request $request): JsonResponse
     {
+        $request->validate(['dias' => 'sometimes|integer|min:1|max:90']);
+
         try {
+            $incluirAbiertos = $request->boolean('incluir_abiertos');
             $query = \App\Infrastructure\Persistence\Eloquent\Models\Turno::with(['sucursal', 'usuario'])
-                ->whereIn('estado', $request->boolean('incluir_abiertos')
+                ->whereIn('estado', $incluirAbiertos
                     ? ['cerrado', 'cobrado', 'auditado', 'abierto']
-                    : ['cerrado', 'cobrado', 'auditado'])
-                ->orderBy('id', 'desc');
+                    : ['cerrado', 'cobrado', 'auditado']);
+
+            if ($request->has('dias')) {
+                $desde = now()->subDays((int) $request->input('dias'));
+                $query->where(function ($q) use ($desde) {
+                    $q->where('estado', 'abierto')->orWhere('fecha_apertura', '>=', $desde);
+                });
+            }
+
+            if ($incluirAbiertos) {
+                $query->orderByRaw("CASE WHEN estado = 'abierto' THEN 0 ELSE 1 END");
+            }
+            $esHistorialCorreccion = $incluirAbiertos || $request->has('dias');
+            if ($esHistorialCorreccion) {
+                $query->orderBy('fecha_apertura', 'desc');
+            }
+            $query->orderBy('id', 'desc');
 
             if ($request->filled('sucursal_id') && (int) $request->sucursal_id > 0) {
                 $query->where('sucursal_id', (int) $request->sucursal_id);
             }
 
-            $turnos = $query->limit(30)->get()->map(function ($t) {
+            $turnos = $query->limit($esHistorialCorreccion ? 100 : 30)->get();
+            $conteos = CorteInventario::whereIn('turno_id', $turnos->pluck('id'))
+                ->select('turno_id')
+                ->selectRaw("SUM(CASE WHEN tipo_corte IN ('inicial', 'apertura') THEN 1 ELSE 0 END) AS inicial")
+                ->selectRaw("SUM(CASE WHEN tipo_corte IN ('final', 'cierre') THEN 1 ELSE 0 END) AS final")
+                ->groupBy('turno_id')
+                ->get()->keyBy('turno_id');
+
+            $turnos = $turnos->map(function ($t) use ($conteos) {
+                $conteo = $conteos->get($t->id);
                 return [
                     'id' => $t->id,
                     'sucursal_id' => $t->sucursal_id,
@@ -449,6 +476,9 @@ class TurnoController extends Controller
                     'permite_reconteo' => (bool) ($t->permite_reconteo ?? false),
                     'reconteo_tipo' => $t->reconteo_tipo,
                     'reconteo_motivo' => $t->reconteo_motivo,
+                    'reconteo_autorizado_at' => $t->reconteo_autorizado_at ? $t->reconteo_autorizado_at->toIso8601String() : null,
+                    'conteo_inicial_productos' => (int) ($conteo->inicial ?? 0),
+                    'conteo_final_productos' => (int) ($conteo->final ?? 0),
                 ];
             });
 
@@ -583,6 +613,18 @@ class TurnoController extends Controller
             $tipoCorte = $request->input('tipo_corte');
             $motivo = $request->input('motivo');
 
+            $tieneConteo = CorteInventario::where('turno_id', $id)
+                ->whereIn('tipo_corte', $tipoCorte === 'apertura' ? ['inicial', 'apertura'] : ['final', 'cierre'])
+                ->exists();
+            if (!$tieneConteo) {
+                return response()->json([
+                    'success' => false,
+                    'error' => $tipoCorte === 'apertura'
+                        ? 'Este turno no tiene conteo inicial.'
+                        : 'Este turno todavía no tiene conteo final.',
+                ], 422);
+            }
+
             $turno->update([
                 'permite_reconteo' => true,
                 'reconteo_tipo' => $tipoCorte,
@@ -603,6 +645,53 @@ class TurnoController extends Controller
                     'reconteo_motivo' => $motivo,
                 ],
             ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 400);
+        }
+    }
+
+    public function cancelarReconteo(Request $request, int $id): JsonResponse
+    {
+        try {
+            $user = auth('sanctum')->user() ?? $request->user();
+            if (!$user) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Debes iniciar sesión para cancelar reconteos.',
+                ], 401);
+            }
+            if ($user->rol !== 'admin') {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Solo un usuario con rol de Administrador puede cancelar reconteos.',
+                ], 403);
+            }
+
+            return DB::transaction(function () use ($id) {
+                $turno = Turno::lockForUpdate()->find($id);
+                if (!$turno) {
+                    return response()->json([
+                        'success' => false,
+                        'error' => "El turno #{$id} no existe.",
+                    ], 404);
+                }
+                if (!$turno->permite_reconteo) {
+                    return response()->json([
+                        'success' => false,
+                        'error' => 'Este turno no tiene un permiso de corrección pendiente.',
+                    ], 409);
+                }
+
+                $turno->update(['permite_reconteo' => false, 'reconteo_tipo' => null]);
+
+                return response()->json([
+                    'success' => true,
+                    'data' => ['turno_id' => $turno->id],
+                ]);
+            });
         } catch (Throwable $e) {
             return response()->json([
                 'success' => false,
